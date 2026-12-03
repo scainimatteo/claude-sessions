@@ -41,6 +41,8 @@ func run() error {
 	scratchDir := flag.String("scratch-dir", envOrDefault("CLAUDE_SESSIONS_SCRATCH_DIR", filepath.Join(configDir, "misc")), "cartella di lavoro delle sessioni scratch")
 	claudeBin := flag.String("claude", envOrDefault("CLAUDE_BIN", "claude"), "eseguibile di Claude Code")
 	openSessionID := flag.String("open", "", "apre subito la sessione con questo id")
+	closeOnExit := flag.Bool("close-on-exit", false, "con -open: esce quando si chiude claude invece di tornare alla lista")
+	returnTTY := flag.String("return-tty", "", "con -close-on-exit: tty della tab da portare in primo piano all'uscita")
 	flag.Parse()
 
 	resolvedClaudeBin, err := exec.LookPath(*claudeBin)
@@ -76,6 +78,9 @@ func run() error {
 		selfPath:       selfPath,
 		baseArgs:       []string{"-root", *root, "-store", *storePath, "-scratch-dir", *scratchDir, "-claude", resolvedClaudeBin},
 		openSessionID:  *openSessionID,
+		closeOnExit:    *closeOnExit,
+		returnTTY:      *returnTTY,
+		ownTTY:         currentTTY(),
 	}
 	program := tea.NewProgram(newModel(config), tea.WithAltScreen())
 	_, err = program.Run()

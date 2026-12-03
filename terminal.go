@@ -211,6 +211,18 @@ func openInNewTerminalTab(app terminalApp, shellCommand string) tea.Cmd {
 	}
 }
 
+// currentTTY returns the terminal device cs runs on (e.g. "/dev/ttys003"),
+// or "" when stdin is not a terminal.
+func currentTTY() string {
+	cmd := exec.Command("tty")
+	cmd.Stdin = os.Stdin
+	output, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(output))
+}
+
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }

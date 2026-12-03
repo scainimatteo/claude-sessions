@@ -206,6 +206,9 @@ type appConfig struct {
 	selfPath       string   // this executable, relaunched in new tabs
 	baseArgs       []string // flags to relaunch it with the same settings
 	openSessionID  string   // session to open right away (-open)
+	closeOnExit    bool     // quit when the -open session's claude exits
+	returnTTY      string   // tab to focus when quitting (-return-tty)
+	ownTTY         string   // tty of this cs, passed to the tabs it opens
 }
 
 type model struct {
@@ -216,6 +219,9 @@ type model struct {
 	selfPath       string
 	baseArgs       []string
 	openSessionID  string
+	closeOnExit    bool
+	returnTTY      string
+	ownTTY         string
 	openTracker    *openSessionTracker
 
 	current              screen
@@ -286,6 +292,9 @@ func newModel(config appConfig) model {
 		selfPath:       config.selfPath,
 		baseArgs:       config.baseArgs,
 		openSessionID:  config.openSessionID,
+		closeOnExit:    config.closeOnExit,
+		returnTTY:      config.returnTTY,
+		ownTTY:         config.ownTTY,
 		openTracker:    &openSessionTracker{},
 		current:        screenMenu,
 		menuList:       menuList,
@@ -826,9 +835,14 @@ func (m model) openInNewTab(session Session) (tea.Model, tea.Cmd) {
 		return blocked, focusCmd
 	}
 
+	// the new tab quits cs when claude exits, then "&& exit" ends the shell so
+	// the terminal closes the tab; focus goes back to this tab
 	args := append([]string{m.selfPath}, m.baseArgs...)
-	args = append(args, "-open", session.ID)
-	return m, openInNewTerminalTab(app, shellCommandLine(args))
+	args = append(args, "-open", session.ID, "-close-on-exit")
+	if m.ownTTY != "" {
+		args = append(args, "-return-tty", m.ownTTY)
+	}
+	return m, openInNewTerminalTab(app, shellCommandLine(args)+" && exit")
 }
 
 // openRequestedSession handles -open: shows the session list of the
@@ -839,10 +853,25 @@ func (m model) openRequestedSession(sessionID string) (tea.Model, tea.Cmd) {
 		m.status = "sessione non trovata: " + sessionID
 		return m, nil
 	}
+	blocked, focusCmd, isOpen := m.blockIfOpen(session)
+	if isOpen && m.closeOnExit {
+		// nothing to do in this tab: focus the open session and quit
+		return blocked, tea.Sequence(focusCmd, tea.Quit)
+	}
+
 	project := m.projectFor(session)
 	updated, listCmd := m.openSessions(project, m.returnScreenFor(project))
 	launched, launchCmd := updated.(model).launchClaude(session)
 	return launched, tea.Batch(listCmd, launchCmd)
+}
+
+// quitToReturnTab focuses the tab that opened this one, then quits.
+func (m model) quitToReturnTab() tea.Cmd {
+	app, supported := currentTerminalApp()
+	if !supported || m.returnTTY == "" {
+		return tea.Quit
+	}
+	return tea.Sequence(focusTerminalTab(app, m.returnTTY), tea.Quit)
 }
 
 func (m model) launchClaude(session Session) (tea.Model, tea.Cmd) {
@@ -877,6 +906,11 @@ func (m model) handleClaudeExited(msg claudeExitedMsg) (tea.Model, tea.Cmd) {
 	}
 	if msg.err != nil {
 		m.status = "claude terminato con errore: " + msg.err.Error()
+	}
+
+	// tab opened with t: close it, unless there is an error to show
+	if m.closeOnExit && msg.session.ID == m.openSessionID && msg.err == nil {
+		return m, m.quitToReturnTab()
 	}
 
 	m.pickingForNewSession = false

@@ -49,7 +49,11 @@ Quando chiudi Claude (`/exit`) torni alla TUI.
 - Le sessioni già aperte in un'altra tab sono segnate con ● e "aperta in un'altra tab" (rilevate dai processi `claude`
   in esecuzione, aggiornate ogni 2 secondi).
 - Non si possono aprire due volte: `enter`/`t` su una sessione aperta porta in primo piano la sua tab.
-- `t` e `ctrl+t` aprono una nuova tab con `claude-sessions -open <id>`. Funzionano in iTerm2 e Terminal.app
+- `t` e `ctrl+t` aprono una nuova tab con `claude-sessions -open <id> -close-on-exit`: quando chiudi Claude
+  la tab si chiude e torni alla tab di `cs` da cui l'hai aperta (se Claude termina con un errore la tab resta aperta
+  con il messaggio). In Terminal.app la tab si chiude solo se nel profilo, scheda Shell, "Quando la shell termina" è
+  impostato su "Chiudi se la shell è terminata correttamente"; iTerm2 la chiude già di default.
+- Le tab funzionano in iTerm2 e Terminal.app
   (riconosciuti da `TERM_PROGRAM`):
   - iTerm2: la tab viene creata via AppleScript; la prima volta macOS può chiedere il permesso di Automazione.
   - Terminal.app: la tab viene aperta simulando `⌘T`, serve il permesso Accessibilità per Terminal
