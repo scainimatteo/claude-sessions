@@ -1,0 +1,83 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func main() {
+	err := run()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "errore:", err)
+		os.Exit(1)
+	}
+}
+
+func envOrDefault(name string, fallback string) string {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+func run() error {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	configDir, err := defaultConfigDir()
+	if err != nil {
+		return err
+	}
+
+	root := flag.String("root", envOrDefault("CLAUDE_SESSIONS_ROOT", filepath.Join(homeDir, "Projects")), "cartella che contiene i progetti")
+	storePath := flag.String("store", filepath.Join(configDir, "sessions.json"), "file JSON dove salvare le sessioni")
+	scratchDir := flag.String("scratch-dir", envOrDefault("CLAUDE_SESSIONS_SCRATCH_DIR", filepath.Join(configDir, "misc")), "cartella di lavoro delle sessioni scratch")
+	claudeBin := flag.String("claude", envOrDefault("CLAUDE_BIN", "claude"), "eseguibile di Claude Code")
+	openSessionID := flag.String("open", "", "apre subito la sessione con questo id")
+	flag.Parse()
+
+	resolvedClaudeBin, err := exec.LookPath(*claudeBin)
+	if err != nil {
+		return fmt.Errorf("claude non trovato (%s): %w", *claudeBin, err)
+	}
+
+	err = os.MkdirAll(*scratchDir, 0o755)
+	if err != nil {
+		return fmt.Errorf("creazione cartella scratch %s: %w", *scratchDir, err)
+	}
+
+	store, err := openStore(*storePath)
+	if err != nil {
+		return err
+	}
+
+	projects, err := discoverProjects(*root)
+	if err != nil {
+		return fmt.Errorf("lettura progetti in %s: %w", *root, err)
+	}
+
+	selfPath, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	config := appConfig{
+		store:          store,
+		projects:       projects,
+		scratchProject: Project{Name: "Scratch", Path: *scratchDir},
+		claudeBin:      resolvedClaudeBin,
+		selfPath:       selfPath,
+		baseArgs:       []string{"-root", *root, "-store", *storePath, "-scratch-dir", *scratchDir, "-claude", resolvedClaudeBin},
+		openSessionID:  *openSessionID,
+	}
+	program := tea.NewProgram(newModel(config), tea.WithAltScreen())
+	_, err = program.Run()
+	return err
+}
