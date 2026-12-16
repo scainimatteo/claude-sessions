@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/google/uuid"
@@ -20,6 +21,8 @@ const (
 	screenProjects
 	screenSessions
 	screenTitleInput
+	screenSkills
+	screenSkillView
 )
 
 type menuAction int
@@ -28,6 +31,7 @@ const (
 	actionNewSession menuAction = iota
 	actionBrowseProjects
 	actionScratch
+	actionSkills
 )
 
 type titleMode int
@@ -140,27 +144,29 @@ type listKeyMap struct {
 	open           key.Binding
 	back           key.Binding
 	newSession     key.Binding
-	newTab         key.Binding
+	openHere       key.Binding
 	pin            key.Binding
 	toggleUnpinned key.Binding
 	rename         key.Binding
 	remove         key.Binding
 	archive        key.Binding
 	toggleArchived key.Binding
+	edit           key.Binding
 }
 
 func newListKeyMap() listKeyMap {
 	return listKeyMap{
-		open:           key.NewBinding(key.WithKeys("enter", "l"), key.WithHelp("enter/l", "apri")),
+		open:           key.NewBinding(key.WithKeys("enter", "l"), key.WithHelp("enter/l", "apri in nuova tab")),
 		back:           key.NewBinding(key.WithKeys("esc", "h"), key.WithHelp("esc/h", "indietro")),
 		newSession:     key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nuova sessione")),
-		newTab:         key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "apri in nuova tab")),
+		openHere:       key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "apri qui")),
 		pin:            key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "pin")),
 		toggleUnpinned: key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "mostra/nascondi non pinnati")),
 		rename:         key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "rinomina")),
 		remove:         key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "rimuovi")),
 		archive:        key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "archivia")),
 		toggleArchived: key.NewBinding(key.WithKeys("A"), key.WithHelp("A", "mostra archiviate")),
+		edit:           key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "apri in editor")),
 	}
 }
 
@@ -168,12 +174,16 @@ func (k listKeyMap) projectBindings() []key.Binding {
 	return []key.Binding{k.open, k.back, k.newSession, k.pin, k.toggleUnpinned}
 }
 
+func (k listKeyMap) skillBindings() []key.Binding {
+	return []key.Binding{k.open, k.back, k.edit}
+}
+
 func (k listKeyMap) sessionShortBindings() []key.Binding {
-	return []key.Binding{k.open, k.newTab, k.back, k.newSession, k.archive, k.toggleArchived}
+	return []key.Binding{k.open, k.openHere, k.back, k.newSession, k.archive, k.toggleArchived}
 }
 
 func (k listKeyMap) sessionFullBindings() []key.Binding {
-	return []key.Binding{k.open, k.newTab, k.back, k.newSession, k.archive, k.toggleArchived, k.rename, k.remove}
+	return []key.Binding{k.open, k.openHere, k.back, k.newSession, k.archive, k.toggleArchived, k.rename, k.remove}
 }
 
 // --- model ---
@@ -233,6 +243,14 @@ type model struct {
 	menuList    list.Model
 	projectList list.Model
 	sessionList list.Model
+	skillList   list.Model
+
+	skills        []Skill
+	skillViewport viewport.Model
+	viewedSkill   Skill
+
+	width  int
+	height int
 
 	titleInput  textinput.Model
 	titleMode   titleMode
@@ -261,6 +279,7 @@ func newModel(config appConfig) model {
 		menuItem{title: "Nuova sessione", description: "Scegli un progetto e dai un titolo alla sessione", action: actionNewSession},
 		menuItem{title: "Progetti", description: "Sfoglia le sessioni salvate per progetto", action: actionBrowseProjects},
 		menuItem{title: "Scratch", description: "Sessioni non legate a un repository", action: actionScratch},
+		menuItem{title: "Skill", description: "Le skill di Claude che hai creato, globali e dei progetti", action: actionSkills},
 	})
 	menuList.SetFilteringEnabled(false)
 	menuList.SetShowStatusBar(false)
@@ -278,6 +297,13 @@ func newModel(config appConfig) model {
 	sessionList.SetShowStatusBar(false)
 	sessionList.AdditionalShortHelpKeys = keys.sessionShortBindings
 	sessionList.AdditionalFullHelpKeys = keys.sessionFullBindings
+
+	skillList := newList("Skill", nil)
+	skillList.SetDelegate(newSectionedDelegate())
+	// the built-in status bar would count headers too: counts go in the footer
+	skillList.SetShowStatusBar(false)
+	skillList.AdditionalShortHelpKeys = keys.skillBindings
+	skillList.AdditionalFullHelpKeys = keys.skillBindings
 
 	titleInput := textinput.New()
 	titleInput.Placeholder = "titolo della sessione"
@@ -300,6 +326,8 @@ func newModel(config appConfig) model {
 		menuList:       menuList,
 		projectList:    projectList,
 		sessionList:    sessionList,
+		skillList:      skillList,
+		skillViewport:  viewport.New(0, 0),
 		titleInput:     titleInput,
 	}
 	m.refreshProjects()
@@ -461,10 +489,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.menuList.SetSize(msg.Width, listHeight)
 		m.projectList.SetSize(msg.Width, listHeight)
 		m.sessionList.SetSize(msg.Width, listHeight)
+		m.skillList.SetSize(msg.Width, listHeight)
+		m.width = msg.Width
+		m.height = msg.Height
+		if m.current == screenSkillView {
+			m.layoutSkillView()
+		}
 		return m, nil
 
 	case claudeExitedMsg:
 		return m.handleClaudeExited(msg)
+
+	case editorFinishedMsg:
+		return m.handleEditorFinished(msg)
 
 	case openSessionMsg:
 		return m.openRequestedSession(msg.sessionID)
@@ -496,6 +533,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSessions(msg)
 	case screenTitleInput:
 		return m.updateTitleInput(msg)
+	case screenSkills:
+		return m.updateSkills(msg)
+	case screenSkillView:
+		return m.updateSkillView(msg)
 	default:
 		return m.updateMenu(msg)
 	}
@@ -516,6 +557,8 @@ func (m model) updateMenu(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch selected.action {
 			case actionScratch:
 				return m.openSessions(m.scratchProject, screenMenu)
+			case actionSkills:
+				return m.openSkills()
 			case actionNewSession:
 				return m.openProjects(true)
 			default:
@@ -658,12 +701,12 @@ func (m model) updateSessions(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			case "enter", "l":
 				if hasSelection {
-					return m.launchClaude(selected.session)
+					return m.openSession(selected.session)
 				}
 				return m, nil
 			case "t":
 				if hasSelection {
-					return m.openInNewTab(selected.session)
+					return m.launchClaude(selected.session)
 				}
 				return m, nil
 			case "a":
@@ -737,9 +780,9 @@ func (m model) updateTitleInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.current = m.titleReturn
 			return m, nil
 		case "enter":
-			return m.submitTitle(false)
-		case "ctrl+t":
 			return m.submitTitle(true)
+		case "ctrl+t":
+			return m.submitTitle(false)
 		}
 	}
 
@@ -783,7 +826,8 @@ func (m model) submitTitle(inNewTab bool) (tea.Model, tea.Cmd) {
 		m.current = m.titleReturn
 		return m, nil
 	}
-	if !inNewTab {
+	_, supported := currentTerminalApp()
+	if !inNewTab || !supported {
 		return m.launchClaude(session)
 	}
 
@@ -822,6 +866,16 @@ func (m model) blockIfOpen(session Session) (model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 	return m, focusTerminalTab(app, tty), true
+}
+
+// openSession opens the session in a new tab, or in this tab when the
+// terminal can't open tabs.
+func (m model) openSession(session Session) (tea.Model, tea.Cmd) {
+	_, supported := currentTerminalApp()
+	if !supported {
+		return m.launchClaude(session)
+	}
+	return m.openInNewTab(session)
 }
 
 func (m model) openInNewTab(session Session) (tea.Model, tea.Cmd) {
@@ -929,6 +983,10 @@ func (m model) View() string {
 		body = m.sessionList.View()
 	case screenTitleInput:
 		body = m.titleView()
+	case screenSkills:
+		body = m.skillList.View()
+	case screenSkillView:
+		body = m.skillView()
 	default:
 		body = m.menuList.View()
 	}
@@ -939,6 +997,9 @@ func (m model) View() string {
 	}
 	if m.current == screenProjects && m.status == "" {
 		footer = m.projectCountsFooter()
+	}
+	if m.current == screenSkills && m.status == "" {
+		footer = m.skillCountsFooter()
 	}
 	if m.current == screenSessions && m.confirmingDelete {
 		prompt := fmt.Sprintf("Rimuovere \"%s\" dalla lista? Il transcript di Claude resta su disco. [y/N]", m.deleteTarget.Title)
@@ -968,5 +1029,5 @@ func (m model) titleHelp() string {
 	if m.titleMode == titleModeRename {
 		return "enter conferma · esc annulla"
 	}
-	return "enter apri qui · ctrl+t apri in nuova tab · esc annulla"
+	return "enter apri in nuova tab · ctrl+t apri qui · esc annulla"
 }

@@ -22,34 +22,39 @@ Menu iniziale:
 - **Nuova sessione**: scegli il progetto, dai un titolo → parte `claude --session-id <uuid> --name <titolo>` nella cartella del progetto.
 - **Progetti**: lista dei repository in `-root`, con i repository pinnati in cima (★).
 - **Scratch**: sessioni non legate a un repository, eseguite in `-scratch-dir`.
+- **Skill**: le skill di Claude che hai creato, globali (`~/.claude/skills/<nome>/SKILL.md`) e dei progetti
+  (`<progetto>/.claude/skills/<nome>/SKILL.md`), raggruppate. Le skill sincronizzate da claude.ai
+  (`~/.claude/skills/synced/`) sono escluse.
 
 Tasti:
 
 | Dove | Tasto | Azione |
 |---|---|---|
-| ovunque | `enter`/`l` | apri / riprendi |
+| ovunque | `enter`/`l` | apri (le sessioni si aprono in una nuova tab in iTerm2 e Terminal.app, altrimenti qui) |
 | ovunque | `esc`/`h` | indietro |
 | ovunque | `/` | filtra |
 | progetti | `n` | nuova sessione nel progetto selezionato |
 | progetti | `p` | pin / unpin del progetto |
 | progetti | `P` | mostra / nascondi i progetti non pinnati (la scelta resta salvata; `/` cerca comunque in tutti) |
-| sessioni | `t` | apri in una nuova tab (iTerm2 o Terminal.app) |
+| sessioni | `t` | apri nella tab attuale |
 | sessioni | `n` | nuova sessione |
 | sessioni | `a` | archivia / ripristina la sessione |
 | sessioni | `A` | mostra / nascondi le archiviate |
 | sessioni | `r` | rinomina |
 | sessioni | `d` | rimuovi dalla lista (il transcript di Claude non viene cancellato) |
+| skill | `enter`/`l` | mostra il contenuto di `SKILL.md` (`j`/`k` per scorrere) |
+| skill | `e` | apri `SKILL.md` in `$VISUAL`/`$EDITOR` |
 
-Nella schermata del titolo: `enter` apre la sessione qui, `ctrl+t` in una nuova tab.
+Nella schermata del titolo: `enter` apre la sessione in una nuova tab, `ctrl+t` qui.
 
-Quando chiudi Claude (`/exit`) torni alla TUI.
+Quando chiudi Claude (`/exit`) aperto nella tab attuale torni alla TUI.
 
 ## Più sessioni in contemporanea
 
 - Le sessioni già aperte in un'altra tab sono segnate con ● e "aperta in un'altra tab" (rilevate dai processi `claude`
   in esecuzione, aggiornate ogni 2 secondi).
 - Non si possono aprire due volte: `enter`/`t` su una sessione aperta porta in primo piano la sua tab.
-- `t` e `ctrl+t` aprono una nuova tab con `claude-sessions -open <id> -close-on-exit`: quando chiudi Claude
+- `enter` (e `enter` nella schermata del titolo) apre una nuova tab con `claude-sessions -open <id> -close-on-exit`: quando chiudi Claude
   la tab si chiude e torni alla tab di `cs` da cui l'hai aperta (se Claude termina con un errore la tab resta aperta
   con il messaggio). In Terminal.app la tab si chiude solo se nel profilo, scheda Shell, "Quando la shell termina" è
   impostato su "Chiudi se la shell è terminata correttamente"; iTerm2 la chiude già di default.
