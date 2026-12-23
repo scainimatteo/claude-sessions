@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 	"time"
 )
 
@@ -26,6 +27,9 @@ type Session struct {
 	// us tell a session never used apart from one whose transcript was
 	// deleted by Claude's cleanup.
 	Started bool `json:"started,omitempty"`
+	// OpenedAt is set while Claude runs and cleared when the user quits it;
+	// it survives a shutdown, so the session can be restored.
+	OpenedAt time.Time `json:"opened_at,omitzero"`
 }
 
 // ProjectStats counts the sessions of a project.
@@ -115,13 +119,56 @@ func (s *Store) save() error {
 	return os.Rename(tmpPath, s.path)
 }
 
+// lock takes an exclusive lock shared by every cs instance, released by
+// closing the returned file. The store itself can't be locked because save
+// replaces it.
+func (s *Store) lock() (*os.File, error) {
+	err := os.MkdirAll(filepath.Dir(s.path), 0o755)
+	if err != nil {
+		return nil, err
+	}
+	lockFile, err := os.OpenFile(s.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	err = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX)
+	if err != nil {
+		lockFile.Close()
+		return nil, fmt.Errorf("lock %s: %w", lockFile.Name(), err)
+	}
+	return lockFile, nil
+}
+
 func (s *Store) mutate(apply func()) error {
-	err := s.load()
+	lockFile, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer lockFile.Close()
+
+	err = s.load()
 	if err != nil {
 		return err
 	}
 	apply()
 	return s.save()
+}
+
+// Interrupted returns the sessions marked as open that are not running
+// anymore, in the order they were opened. Archived sessions are skipped.
+func (s *Store) Interrupted(running map[string]string) []Session {
+	var result []Session
+	for _, session := range s.sessions {
+		_, isRunning := running[session.ID]
+		wasOpen := !session.OpenedAt.IsZero()
+		if wasOpen && !isRunning && !session.Archived {
+			result = append(result, session)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].OpenedAt.Before(result[j].OpenedAt)
+	})
+	return result
 }
 
 func (s *Store) Add(session Session) error {

@@ -219,6 +219,7 @@ type appConfig struct {
 	closeOnExit    bool     // quit when the -open session's claude exits
 	returnTTY      string   // tab to focus when quitting (-return-tty)
 	ownTTY         string   // tty of this cs, passed to the tabs it opens
+	restore        bool     // reopen the interrupted sessions right away (-restore)
 }
 
 type model struct {
@@ -232,7 +233,10 @@ type model struct {
 	closeOnExit    bool
 	returnTTY      string
 	ownTTY         string
+	restore        bool
 	openTracker    *openSessionTracker
+	// interrupted are the sessions that were open at the last shutdown
+	interrupted []Session
 
 	current              screen
 	pickingForNewSession bool
@@ -321,6 +325,7 @@ func newModel(config appConfig) model {
 		closeOnExit:    config.closeOnExit,
 		returnTTY:      config.returnTTY,
 		ownTTY:         config.ownTTY,
+		restore:        config.restore,
 		openTracker:    &openSessionTracker{},
 		current:        screenMenu,
 		menuList:       menuList,
@@ -331,6 +336,7 @@ func newModel(config appConfig) model {
 		titleInput:     titleInput,
 	}
 	m.refreshProjects()
+	m.refreshInterrupted()
 	return m
 }
 
@@ -346,6 +352,12 @@ func newList(title string, items []list.Item) list.Model {
 }
 
 func (m model) Init() tea.Cmd {
+	if m.openSessionID == "" && m.restore {
+		restoreRequested := func() tea.Msg {
+			return restoreRequestedMsg{}
+		}
+		return tea.Batch(scheduleOpenSessionsTick(), restoreRequested)
+	}
 	if m.openSessionID == "" {
 		return scheduleOpenSessionsTick()
 	}
@@ -506,6 +518,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case openSessionMsg:
 		return m.openRequestedSession(msg.sessionID)
 
+	case restoreRequestedMsg:
+		return m.restoreInterrupted()
+
 	case openSessionsTickMsg:
 		if m.current == screenSessions {
 			m.openTracker.refresh()
@@ -549,6 +564,10 @@ func (m model) updateMenu(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch pressed {
 		case "q", "esc":
 			return m, tea.Quit
+		case "R":
+			return m.restoreInterrupted()
+		case "X":
+			return m.dismissInterrupted()
 		case "enter", "l":
 			selected, ok := m.menuList.SelectedItem().(menuItem)
 			if !ok {
@@ -888,15 +907,19 @@ func (m model) openInNewTab(session Session) (tea.Model, tea.Cmd) {
 	if isOpen {
 		return blocked, focusCmd
 	}
+	return m, openInNewTerminalTab(app, m.newTabCommand(session))
+}
 
-	// the new tab quits cs when claude exits, then "&& exit" ends the shell so
-	// the terminal closes the tab; focus goes back to this tab
+// newTabCommand is the shell command that opens the session in a new tab: it
+// quits cs when claude exits, then "&& exit" ends the shell so the terminal
+// closes the tab; focus goes back to this tab.
+func (m model) newTabCommand(session Session) string {
 	args := append([]string{m.selfPath}, m.baseArgs...)
 	args = append(args, "-open", session.ID, "-close-on-exit")
 	if m.ownTTY != "" {
 		args = append(args, "-return-tty", m.ownTTY)
 	}
-	return m, openInNewTerminalTab(app, shellCommandLine(args)+" && exit")
+	return shellCommandLine(args) + " && exit"
 }
 
 // openRequestedSession handles -open: shows the session list of the
@@ -934,8 +957,10 @@ func (m model) launchClaude(session Session) (tea.Model, tea.Cmd) {
 		return blocked, focusCmd
 	}
 
+	now := time.Now()
 	err := m.store.Update(session.ID, func(stored *Session) {
-		stored.LastUsedAt = time.Now()
+		stored.LastUsedAt = now
+		stored.OpenedAt = now
 	})
 	if err != nil {
 		m.status = "errore nel salvataggio: " + err.Error()
@@ -950,9 +975,15 @@ func (m model) launchClaude(session Session) (tea.Model, tea.Cmd) {
 
 func (m model) handleClaudeExited(msg claudeExitedMsg) (tea.Model, tea.Cmd) {
 	started := transcriptExists(msg.session.ID)
-	if started {
+	closed := quitByUser(msg.err)
+	if started || closed {
 		err := m.store.Update(msg.session.ID, func(stored *Session) {
-			stored.Started = true
+			if started {
+				stored.Started = true
+			}
+			if closed {
+				stored.OpenedAt = time.Time{}
+			}
 		})
 		if err != nil {
 			m.status = "errore nel salvataggio: " + err.Error()
@@ -992,6 +1023,9 @@ func (m model) View() string {
 	}
 
 	footer := statusStyle.Render(m.status)
+	if m.current == screenMenu && m.status == "" {
+		footer = m.interruptedFooter()
+	}
 	if m.current == screenSessions && m.status == "" {
 		footer = m.sessionCountsFooter()
 	}

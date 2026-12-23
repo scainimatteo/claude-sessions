@@ -43,6 +43,7 @@ func run() error {
 	openSessionID := flag.String("open", "", "apre subito la sessione con questo id")
 	closeOnExit := flag.Bool("close-on-exit", false, "con -open: esce quando si chiude claude invece di tornare alla lista")
 	returnTTY := flag.String("return-tty", "", "con -close-on-exit: tty della tab da portare in primo piano all'uscita")
+	restore := flag.Bool("restore", false, "riapre in nuove tab le sessioni aperte prima dello spegnimento")
 	flag.Parse()
 
 	resolvedClaudeBin, err := exec.LookPath(*claudeBin)
@@ -81,7 +82,9 @@ func run() error {
 		closeOnExit:    *closeOnExit,
 		returnTTY:      *returnTTY,
 		ownTTY:         currentTTY(),
+		restore:        *restore,
 	}
+	watchTermination()
 	program := tea.NewProgram(newModel(config), tea.WithAltScreen())
 	_, err = program.Run()
 	return err

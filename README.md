@@ -15,6 +15,7 @@ echo "alias cs=claude-sessions" >> ~/.zshrc
 ```
 claude-sessions [-root ~/Projects] [-store ~/.config/claude-sessions/sessions.json]
                 [-scratch-dir ~/.config/claude-sessions/misc] [-claude claude]
+                [-restore]
 ```
 
 Menu iniziale:
@@ -33,6 +34,8 @@ Tasti:
 | ovunque | `enter`/`l` | apri (le sessioni si aprono in una nuova tab in iTerm2 e Terminal.app, altrimenti qui) |
 | ovunque | `esc`/`h` | indietro |
 | ovunque | `/` | filtra |
+| menu | `R` | riapri, ognuna in una nuova tab, le sessioni aperte prima dello spegnimento |
+| menu | `X` | ignora le sessioni da riaprire |
 | progetti | `n` | nuova sessione nel progetto selezionato |
 | progetti | `p` | pin / unpin del progetto |
 | progetti | `P` | mostra / nascondi i progetti non pinnati (la scelta resta salvata; `/` cerca comunque in tutti) |
@@ -48,6 +51,13 @@ Tasti:
 Nella schermata del titolo: `enter` apre la sessione in una nuova tab, `ctrl+t` qui.
 
 Quando chiudi Claude (`/exit`) aperto nella tab attuale torni alla TUI.
+
+## Riaprire le sessioni dopo uno spegnimento
+
+Ogni sessione viene segnata come aperta (`opened_at` in `sessions.json`) quando parte Claude, e il segno viene tolto
+quando esci da Claude. Se il Mac si spegne o la tab viene chiusa con Claude in esecuzione il segno resta: al prossimo
+avvio il menu di `cs` elenca quelle sessioni, `R` le riapre e `X` le ignora. `claude-sessions -restore` le riapre
+subito, senza passare dal menu. Le sessioni archiviate vengono saltate.
 
 ## Più sessioni in contemporanea
 
