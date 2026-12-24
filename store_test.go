@@ -80,3 +80,32 @@ func TestStorePinsAndArchive(t *testing.T) {
 		t.Fatal("project should be unpinned")
 	}
 }
+
+func TestChangedOnDisk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	first, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = first.Add(Session{ID: "a", Title: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := second.ChangedOnDisk()
+	if !changed {
+		t.Fatal("want changed after a write from another store")
+	}
+	err = second.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed = second.ChangedOnDisk()
+	if changed {
+		t.Fatal("want unchanged right after load")
+	}
+}

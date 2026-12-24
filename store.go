@@ -53,6 +53,8 @@ type Store struct {
 	sessions         []Session
 	pinnedProjects   []string
 	collapseUnpinned bool
+	// loadedModTime is the modification time of the file at the last load.
+	loadedModTime time.Time
 }
 
 func defaultConfigDir() (string, error) {
@@ -76,7 +78,22 @@ func openStore(path string) (*Store, error) {
 	return store, nil
 }
 
+// ChangedOnDisk reports whether the file was modified after the last load.
+func (s *Store) ChangedOnDisk() bool {
+	info, err := os.Stat(s.path)
+	if err != nil {
+		return false
+	}
+	modTime := info.ModTime()
+	return !modTime.Equal(s.loadedModTime)
+}
+
 func (s *Store) load() error {
+	s.loadedModTime = time.Time{}
+	info, statErr := os.Stat(s.path)
+	if statErr == nil {
+		s.loadedModTime = info.ModTime()
+	}
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.sessions = nil

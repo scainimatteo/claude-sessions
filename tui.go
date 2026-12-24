@@ -522,10 +522,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.restoreInterrupted()
 
 	case openSessionsTickMsg:
-		if m.current == screenSessions {
-			m.openTracker.refresh()
+		tickCmd := scheduleOpenSessionsTick()
+		if m.current != screenSessions {
+			return m, tickCmd
 		}
-		return m, scheduleOpenSessionsTick()
+		// another cs tab may have changed the sessions (title, archive...)
+		changed := m.store.ChangedOnDisk()
+		if !changed {
+			m.openTracker.refresh()
+			return m, tickCmd
+		}
+		listCmd := m.refreshSessions()
+		return m, tea.Batch(listCmd, tickCmd)
 
 	case terminalActionMsg:
 		if msg.err != nil {
@@ -976,10 +984,16 @@ func (m model) launchClaude(session Session) (tea.Model, tea.Cmd) {
 func (m model) handleClaudeExited(msg claudeExitedMsg) (tea.Model, tea.Cmd) {
 	started := transcriptExists(msg.session.ID)
 	closed := quitByUser(msg.err)
-	if started || closed {
+	// a /rename inside claude wins, otherwise the next launch would pass the
+	// old title back with --name
+	renamedTitle, renamed := renamedInClaude(msg.session.ID, msg.session.Title)
+	if started || closed || renamed {
 		err := m.store.Update(msg.session.ID, func(stored *Session) {
 			if started {
 				stored.Started = true
+			}
+			if renamed {
+				stored.Title = renamedTitle
 			}
 			if closed {
 				stored.OpenedAt = time.Time{}
