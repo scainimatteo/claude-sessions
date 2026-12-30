@@ -23,7 +23,7 @@ Menu iniziale:
 
 - **Nuova sessione**: scegli il progetto, dai un titolo → parte `claude --session-id <uuid> --name <titolo>` nella cartella del progetto.
 - **Progetti**: lista dei repository in `-root`, con i repository pinnati in cima (★).
-- **Scratch 3bMeteo** e **Scratch Misc**: sessioni non legate a un repository, eseguite in `-scratch-3bmeteo-dir` e
+- **Scratch 3Bmeteo** e **Scratch Misc**: sessioni non legate a un repository, eseguite in `-scratch-3bmeteo-dir` e
   `-scratch-dir`. `m` sposta una sessione nell'altro scratch.
 - **Skill**: le skill di Claude che hai creato, globali (`~/.claude/skills/<nome>/SKILL.md`) e dei progetti
   (`<progetto>/.claude/skills/<nome>/SKILL.md`), raggruppate. Le skill sincronizzate da claude.ai

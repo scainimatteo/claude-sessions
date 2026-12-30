@@ -39,7 +39,7 @@ func run() error {
 	root := flag.String("root", envOrDefault("CLAUDE_SESSIONS_ROOT", filepath.Join(homeDir, "Projects")), "cartella che contiene i progetti")
 	storePath := flag.String("store", filepath.Join(configDir, "sessions.json"), "file JSON dove salvare le sessioni")
 	scratchDir := flag.String("scratch-dir", envOrDefault("CLAUDE_SESSIONS_SCRATCH_DIR", filepath.Join(configDir, "misc")), "cartella di lavoro delle sessioni Scratch Misc")
-	scratch3bMeteoDir := flag.String("scratch-3bmeteo-dir", envOrDefault("CLAUDE_SESSIONS_SCRATCH_3BMETEO_DIR", filepath.Join(configDir, "3bmeteo")), "cartella di lavoro delle sessioni Scratch 3bMeteo")
+	scratch3bMeteoDir := flag.String("scratch-3bmeteo-dir", envOrDefault("CLAUDE_SESSIONS_SCRATCH_3BMETEO_DIR", filepath.Join(configDir, "3bmeteo")), "cartella di lavoro delle sessioni Scratch 3Bmeteo")
 	claudeBin := flag.String("claude", envOrDefault("CLAUDE_BIN", "claude"), "eseguibile di Claude Code")
 	openSessionID := flag.String("open", "", "apre subito la sessione con questo id")
 	closeOnExit := flag.Bool("close-on-exit", false, "con -open: esce quando si chiude claude invece di tornare alla lista")
@@ -53,7 +53,7 @@ func run() error {
 	}
 
 	scratchProjects := []Project{
-		{Name: "Scratch 3bMeteo", Path: *scratch3bMeteoDir},
+		{Name: "Scratch 3Bmeteo", Path: *scratch3bMeteoDir},
 		{Name: "Scratch Misc", Path: *scratchDir},
 	}
 	for _, scratch := range scratchProjects {
