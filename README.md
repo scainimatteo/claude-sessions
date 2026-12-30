@@ -14,7 +14,8 @@ echo "alias cs=claude-sessions" >> ~/.zshrc
 
 ```
 claude-sessions [-root ~/Projects] [-store ~/.config/claude-sessions/sessions.json]
-                [-scratch-dir ~/.config/claude-sessions/misc] [-claude claude]
+                [-scratch-dir ~/.config/claude-sessions/misc]
+                [-scratch-3bmeteo-dir ~/.config/claude-sessions/3bmeteo] [-claude claude]
                 [-restore]
 ```
 
@@ -22,7 +23,8 @@ Menu iniziale:
 
 - **Nuova sessione**: scegli il progetto, dai un titolo → parte `claude --session-id <uuid> --name <titolo>` nella cartella del progetto.
 - **Progetti**: lista dei repository in `-root`, con i repository pinnati in cima (★).
-- **Scratch**: sessioni non legate a un repository, eseguite in `-scratch-dir`.
+- **Scratch 3bMeteo** e **Scratch Misc**: sessioni non legate a un repository, eseguite in `-scratch-3bmeteo-dir` e
+  `-scratch-dir`. `m` sposta una sessione nell'altro scratch.
 - **Skill**: le skill di Claude che hai creato, globali (`~/.claude/skills/<nome>/SKILL.md`) e dei progetti
   (`<progetto>/.claude/skills/<nome>/SKILL.md`), raggruppate. Le skill sincronizzate da claude.ai
   (`~/.claude/skills/synced/`) sono escluse.
@@ -44,6 +46,7 @@ Tasti:
 | sessioni | `a` | archivia / ripristina la sessione |
 | sessioni | `A` | mostra / nascondi le archiviate |
 | sessioni | `r` | rinomina |
+| sessioni | `m` | sposta la sessione nell'altro scratch (solo nelle sezioni Scratch) |
 | sessioni | `d` | rimuovi dalla lista (il transcript di Claude non viene cancellato) |
 | skill | `enter`/`l` | mostra il contenuto di `SKILL.md` (`j`/`k` per scorrere) |
 | skill | `e` | apri `SKILL.md` in `$VISUAL`/`$EDITOR` |

@@ -59,6 +59,7 @@ type menuItem struct {
 	title       string
 	description string
 	action      menuAction
+	scratch     Project // with actionScratch: the scratch space to open
 }
 
 func (i menuItem) Title() string       { return i.title }
@@ -149,6 +150,7 @@ type listKeyMap struct {
 	toggleUnpinned key.Binding
 	rename         key.Binding
 	remove         key.Binding
+	move           key.Binding
 	archive        key.Binding
 	toggleArchived key.Binding
 	edit           key.Binding
@@ -164,6 +166,7 @@ func newListKeyMap() listKeyMap {
 		toggleUnpinned: key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "mostra/nascondi non pinnati")),
 		rename:         key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "rinomina")),
 		remove:         key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "rimuovi")),
+		move:           key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "sposta in un altro scratch")),
 		archive:        key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "archivia")),
 		toggleArchived: key.NewBinding(key.WithKeys("A"), key.WithHelp("A", "mostra archiviate")),
 		edit:           key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "apri in editor")),
@@ -183,7 +186,7 @@ func (k listKeyMap) sessionShortBindings() []key.Binding {
 }
 
 func (k listKeyMap) sessionFullBindings() []key.Binding {
-	return []key.Binding{k.open, k.openHere, k.back, k.newSession, k.archive, k.toggleArchived, k.rename, k.remove}
+	return []key.Binding{k.open, k.openHere, k.back, k.newSession, k.archive, k.toggleArchived, k.rename, k.remove, k.move}
 }
 
 // --- model ---
@@ -209,32 +212,32 @@ func scheduleOpenSessionsTick() tea.Cmd {
 
 // appConfig is what main passes to the TUI.
 type appConfig struct {
-	store          *Store
-	projects       []Project
-	scratchProject Project
-	claudeBin      string
-	selfPath       string   // this executable, relaunched in new tabs
-	baseArgs       []string // flags to relaunch it with the same settings
-	openSessionID  string   // session to open right away (-open)
-	closeOnExit    bool     // quit when the -open session's claude exits
-	returnTTY      string   // tab to focus when quitting (-return-tty)
-	ownTTY         string   // tty of this cs, passed to the tabs it opens
-	restore        bool     // reopen the interrupted sessions right away (-restore)
+	store           *Store
+	projects        []Project
+	scratchProjects []Project
+	claudeBin       string
+	selfPath        string   // this executable, relaunched in new tabs
+	baseArgs        []string // flags to relaunch it with the same settings
+	openSessionID   string   // session to open right away (-open)
+	closeOnExit     bool     // quit when the -open session's claude exits
+	returnTTY       string   // tab to focus when quitting (-return-tty)
+	ownTTY          string   // tty of this cs, passed to the tabs it opens
+	restore         bool     // reopen the interrupted sessions right away (-restore)
 }
 
 type model struct {
-	store          *Store
-	projects       []Project
-	scratchProject Project
-	claudeBin      string
-	selfPath       string
-	baseArgs       []string
-	openSessionID  string
-	closeOnExit    bool
-	returnTTY      string
-	ownTTY         string
-	restore        bool
-	openTracker    *openSessionTracker
+	store           *Store
+	projects        []Project
+	scratchProjects []Project
+	claudeBin       string
+	selfPath        string
+	baseArgs        []string
+	openSessionID   string
+	closeOnExit     bool
+	returnTTY       string
+	ownTTY          string
+	restore         bool
+	openTracker     *openSessionTracker
 	// interrupted are the sessions that were open at the last shutdown
 	interrupted []Session
 
@@ -279,12 +282,15 @@ type model struct {
 func newModel(config appConfig) model {
 	keys := newListKeyMap()
 
-	menuList := newList("Claude sessions", []list.Item{
+	menuItems := []list.Item{
 		menuItem{title: "Nuova sessione", description: "Scegli un progetto e dai un titolo alla sessione", action: actionNewSession},
 		menuItem{title: "Progetti", description: "Sfoglia le sessioni salvate per progetto", action: actionBrowseProjects},
-		menuItem{title: "Scratch", description: "Sessioni non legate a un repository", action: actionScratch},
-		menuItem{title: "Skill", description: "Le skill di Claude che hai creato, globali e dei progetti", action: actionSkills},
-	})
+	}
+	for _, scratch := range config.scratchProjects {
+		menuItems = append(menuItems, menuItem{title: scratch.Name, description: "Sessioni non legate a un repository", action: actionScratch, scratch: scratch})
+	}
+	menuItems = append(menuItems, menuItem{title: "Skill", description: "Le skill di Claude che hai creato, globali e dei progetti", action: actionSkills})
+	menuList := newList("Claude sessions", menuItems)
 	menuList.SetFilteringEnabled(false)
 	menuList.SetShowStatusBar(false)
 
@@ -315,25 +321,25 @@ func newModel(config appConfig) model {
 	titleInput.Width = 60
 
 	m := model{
-		store:          config.store,
-		projects:       config.projects,
-		scratchProject: config.scratchProject,
-		claudeBin:      config.claudeBin,
-		selfPath:       config.selfPath,
-		baseArgs:       config.baseArgs,
-		openSessionID:  config.openSessionID,
-		closeOnExit:    config.closeOnExit,
-		returnTTY:      config.returnTTY,
-		ownTTY:         config.ownTTY,
-		restore:        config.restore,
-		openTracker:    &openSessionTracker{},
-		current:        screenMenu,
-		menuList:       menuList,
-		projectList:    projectList,
-		sessionList:    sessionList,
-		skillList:      skillList,
-		skillViewport:  viewport.New(0, 0),
-		titleInput:     titleInput,
+		store:           config.store,
+		projects:        config.projects,
+		scratchProjects: config.scratchProjects,
+		claudeBin:       config.claudeBin,
+		selfPath:        config.selfPath,
+		baseArgs:        config.baseArgs,
+		openSessionID:   config.openSessionID,
+		closeOnExit:     config.closeOnExit,
+		returnTTY:       config.returnTTY,
+		ownTTY:          config.ownTTY,
+		restore:         config.restore,
+		openTracker:     &openSessionTracker{},
+		current:         screenMenu,
+		menuList:        menuList,
+		projectList:     projectList,
+		sessionList:     sessionList,
+		skillList:       skillList,
+		skillViewport:   viewport.New(0, 0),
+		titleInput:      titleInput,
 	}
 	m.refreshProjects()
 	m.refreshInterrupted()
@@ -583,7 +589,7 @@ func (m model) updateMenu(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			switch selected.action {
 			case actionScratch:
-				return m.openSessions(m.scratchProject, screenMenu)
+				return m.openSessions(selected.scratch, screenMenu)
 			case actionSkills:
 				return m.openSkills()
 			case actionNewSession:
@@ -751,6 +757,11 @@ func (m model) updateSessions(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, cmd
 				}
 				return m, nil
+			case "m":
+				if hasSelection {
+					return m.moveToNextScratch(selected.session)
+				}
+				return m, nil
 			case "d":
 				if hasSelection {
 					m.confirmingDelete = true
@@ -865,18 +876,64 @@ func (m model) submitTitle(inNewTab bool) (tea.Model, tea.Cmd) {
 }
 
 func (m model) projectFor(session Session) Project {
-	if session.ProjectPath == m.scratchProject.Path {
-		return m.scratchProject
+	scratch, isScratch := m.scratchFor(session.ProjectPath)
+	if isScratch {
+		return scratch
 	}
 	return Project{Name: session.ProjectName, Path: session.ProjectPath}
 }
 
+// scratchFor returns the scratch space whose working directory is path.
+func (m model) scratchFor(path string) (Project, bool) {
+	for _, scratch := range m.scratchProjects {
+		if scratch.Path == path {
+			return scratch, true
+		}
+	}
+	return Project{}, false
+}
+
 // returnScreenFor is where esc goes from the session list of the project.
 func (m model) returnScreenFor(project Project) screen {
-	if project.Path == m.scratchProject.Path {
+	_, isScratch := m.scratchFor(project.Path)
+	if isScratch {
 		return screenMenu
 	}
 	return screenProjects
+}
+
+// moveToNextScratch moves a scratch session to the next scratch space.
+func (m model) moveToNextScratch(session Session) (tea.Model, tea.Cmd) {
+	current := -1
+	for index, scratch := range m.scratchProjects {
+		if scratch.Path == session.ProjectPath {
+			current = index
+		}
+	}
+	scratchCount := len(m.scratchProjects)
+	if current < 0 || scratchCount < 2 {
+		m.status = "solo le sessioni scratch si possono spostare"
+		return m, nil
+	}
+	target := m.scratchProjects[(current+1)%scratchCount]
+
+	// claude finds the transcript from the directory it was started in:
+	// a started session keeps running from its old directory
+	keepDir := transcriptExists(session.ID) && session.WorkDir == ""
+	err := m.store.Update(session.ID, func(stored *Session) {
+		if keepDir {
+			stored.WorkDir = stored.ProjectPath
+		}
+		stored.ProjectPath = target.Path
+		stored.ProjectName = target.Name
+	})
+	if err != nil {
+		m.status = "errore nel salvataggio: " + err.Error()
+		return m, nil
+	}
+	m.status = fmt.Sprintf("\"%s\" spostata in %s", session.Title, target.Name)
+	cmd := m.refreshSessions()
+	return m, cmd
 }
 
 // blockIfOpen focuses the tab of a session already running in another
